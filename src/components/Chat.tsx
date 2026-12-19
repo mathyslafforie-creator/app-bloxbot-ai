@@ -40,24 +40,29 @@ function Chat() {
   const studioTarget = useStudioTargetOptional();
   const sendMessage = useSendMessage();
   const studioUse = useChatStudioUse();
+  const bridgeTaskRef = useRef<{ id: string; sawBusy: boolean } | null>(null);
   useEffect(() => {
     return desktop.onLocalBridgeTask((task) => {
       const selected = studioTarget?.selected;
       if (
+        bridgeTaskRef.current ||
+        isBusy ||
         !activeSessionId ||
         !selected ||
         studioTarget?.status !== "ready" ||
         selected.key !== task.studioId ||
         selected.placeId !== task.placeId
       ) {
-        void desktop.acknowledgeLocalBridgeTask(task.id, false, "Active chat or selected Studio/place does not match the task.");
+        void desktop.acknowledgeLocalBridgeTask(task.id, false, "BloxBot is busy or the active chat/Studio/place does not match.");
         return;
       }
       void sendMessage.mutateAsync({
         text: task.instruction,
         studioTargetReference: studioTarget.promptReference,
       }).then(
-        () => desktop.acknowledgeLocalBridgeTask(task.id, true, "Prompt submitted through the active BloxBot session."),
+        () => {
+          bridgeTaskRef.current = { id: task.id, sawBusy: true };
+        },
         (error: unknown) => desktop.acknowledgeLocalBridgeTask(
           task.id,
           false,
@@ -65,7 +70,17 @@ function Chat() {
         ),
       );
     });
-  }, [activeSessionId, studioTarget?.selected, studioTarget?.status, studioTarget?.promptReference, sendMessage.mutateAsync]);
+  }, [activeSessionId, isBusy, studioTarget?.selected, studioTarget?.status, studioTarget?.promptReference, sendMessage.mutateAsync]);
+  useEffect(() => {
+    const pending = bridgeTaskRef.current;
+    if (!pending || !pending.sawBusy || sessionStatus?.type !== "idle") return;
+    bridgeTaskRef.current = null;
+    void desktop.acknowledgeLocalBridgeTask(
+      pending.id,
+      true,
+      "BloxBot session returned to idle after processing the task.",
+    );
+  }, [sessionStatus]);
   const reportStudioUse = studioTarget?.reportStudioUse;
   const studioStatus = studioTarget?.status;
   const started = studioUse?.started;
