@@ -42,7 +42,7 @@ function Chat() {
   const studioUse = useChatStudioUse();
   const bridgeTaskRef = useRef<{ id: string; sawBusy: boolean } | null>(null);
   useEffect(() => {
-    return desktop.onLocalBridgeTask((task) => {
+    const unsubscribe = desktop.onLocalBridgeTask((task) => {
       const selected = studioTarget?.selected;
       if (
         bridgeTaskRef.current ||
@@ -70,6 +70,11 @@ function Chat() {
         ),
       );
     });
+    desktop.setLocalBridgeReady(true);
+    return () => {
+      desktop.setLocalBridgeReady(false);
+      unsubscribe();
+    };
   }, [activeSessionId, isBusy, studioTarget?.selected, studioTarget?.status, studioTarget?.promptReference, sendMessage.mutateAsync]);
   useEffect(() => {
     const pending = bridgeTaskRef.current;
