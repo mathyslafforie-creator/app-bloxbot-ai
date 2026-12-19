@@ -29,6 +29,8 @@ export const channels = {
   selectStudioTarget: "studio-target:select",
   mainError: "app:main-error",
   mainErrorReady: "app:main-error-ready",
+  localBridgeTask: "local-bridge:task",
+  localBridgeAcknowledge: "local-bridge:acknowledge",
   setSystemPrompt: "config:set-system-prompt",
   readInstructions: "config:read-instructions",
   saveInstructions: "config:save-instructions",
