@@ -30,7 +30,7 @@ function validTask(value: unknown): value is LocalBridgeTask {
   );
 }
 
-export function startLocalTaskBridge(onTask: (task: LocalBridgeTask) => void): Server | null {
+export function startLocalTaskBridge(onTask: (task: LocalBridgeTask) => void): { server: Server; complete: () => void } | null {
   const secret = process.env.BLOXBOT_BRIDGE_TOKEN;
   if (!secret || secret.length < 32) {
     console.info("[local-bridge] Disabled: set BLOXBOT_BRIDGE_TOKEN to a random secret of at least 32 characters.");
@@ -94,5 +94,5 @@ export function startLocalTaskBridge(onTask: (task: LocalBridgeTask) => void): S
   server.on("close", () => { pending = false; });
   server.listen(PORT, HOST, () => console.info(`[local-bridge] Listening on http://${HOST}:${PORT}`));
   server.on("error", (error) => console.error("[local-bridge] Server error", error));
-  return server;
+  return { server, complete: () => { pending = false; } };
 }
