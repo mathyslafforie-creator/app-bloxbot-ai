@@ -329,4 +329,6 @@ export const desktop: DesktopApi = {
   discoverStudioTargets: () => runPromise(desktopEffects.discoverStudioTargets),
   selectStudioTarget: (targetKey) => runPromise(desktopEffects.selectStudioTarget(targetKey)),
   onMainError: (listener) => window.bloxbot?.onMainError(listener) ?? (() => {}),
+  onLocalBridgeTask: (listener) => window.bloxbot?.onLocalBridgeTask(listener) ?? (() => {}),
+  acknowledgeLocalBridgeTask: (taskId, accepted, message) => window.bloxbot?.acknowledgeLocalBridgeTask(taskId, accepted, message) ?? Promise.resolve(),
 };
