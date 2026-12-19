@@ -76,6 +76,7 @@ let mainWindow: BrowserWindow | null = null;
 let localTaskBridge: ReturnType<typeof startLocalTaskBridge> = null;
 let localBridgeRendererReady = false;
 let queuedLocalBridgeTask: Parameters<Parameters<typeof startLocalTaskBridge>[0]>[0] | null = null;
+let localBridgeTaskDelivered = false;
 let quitting = false;
 
 const showSystemNotification = createSystemNotifier({
@@ -299,8 +300,9 @@ const registerIpcHandlers = Effect.sync(() => {
   ipcMain.on(channels.mainErrorReady, (event) => mainErrorReporter.attach(event.sender));
   ipcMain.on(channels.localBridgeReady, (event, ready: unknown) => {
     localBridgeRendererReady = ready === true;
-    if (localBridgeRendererReady && queuedLocalBridgeTask && !event.sender.isDestroyed()) {
+    if (localBridgeRendererReady && queuedLocalBridgeTask && !localBridgeTaskDelivered && !event.sender.isDestroyed()) {
       event.sender.send(channels.localBridgeTask, queuedLocalBridgeTask);
+      localBridgeTaskDelivered = true;
     }
   });
   ipcMain.handle(channels.localBridgeAcknowledge, (_event, taskId: unknown, accepted: unknown, message: unknown) => {
@@ -778,7 +780,11 @@ Effect.runFork(
       localTaskBridge = startLocalTaskBridge((task) => {
         if (!mainWindow || mainWindow.isDestroyed()) throw new Error("BloxBot window is unavailable");
         queuedLocalBridgeTask = task;
-        if (localBridgeRendererReady) mainWindow.webContents.send(channels.localBridgeTask, task);
+        localBridgeTaskDelivered = false;
+        if (localBridgeRendererReady) {
+          mainWindow.webContents.send(channels.localBridgeTask, task);
+          localBridgeTaskDelivered = true;
+        }
       });
     });
     yield* Effect.sync(() => Menu.setApplicationMenu(null));
