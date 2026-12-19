@@ -307,9 +307,9 @@ const registerIpcHandlers = Effect.sync(() => {
   });
   ipcMain.handle(channels.localBridgeAcknowledge, (_event, taskId: unknown, accepted: unknown, message: unknown) => {
     if (typeof taskId !== "string" || taskId.length > 80 || typeof accepted !== "boolean") return false;
-    localTaskBridge?.complete();
+    const completed = localTaskBridge?.complete(taskId, accepted, typeof message === "string" ? message : undefined) ?? false;
     console.info("[local-bridge] Renderer acknowledgement", { taskId, accepted, message: typeof message === "string" ? message.slice(0, 300) : undefined });
-    return true;
+    return completed;
   });
   ipcMain.handle(channels.getOpenCodeInfo, () =>
     openCodeRuntime.runPromise(
