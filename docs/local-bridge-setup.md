@@ -1,25 +1,35 @@
-# Local task bridge (first integration stage)
+# Local task bridge setup
 
-This branch adds a loopback-only HTTP ingress to BloxBot. It is not enabled until
-`BLOXBOT_BRIDGE_TOKEN` is set in the environment before launching BloxBot.
+This feature branch adds an authenticated HTTP ingress to BloxBot. It is disabled until
+`BLOXBOT_BRIDGE_TOKEN` is set in the environment **before launching BloxBot**.
 
-Generate a secret locally (PowerShell):
+Generate a random secret in PowerShell:
 ```powershell
 $bytes = New-Object byte[] 32
 [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
 $env:BLOXBOT_BRIDGE_TOKEN = [Convert]::ToBase64String($bytes)
 ```
 
-The listener binds only to `127.0.0.1:43127`. It never exposes the OpenCode
-port or its Basic-auth credentials. The token must be at least 32 characters.
-Do not forward this port or expose it to your LAN/Internet.
+Set the exact same value as `BRIDGE_TOKEN` in the local agent's private `.env` file.
+Do not paste the secret into GitHub, source files, task JSON or reports.
 
-Endpoints:
+The listener binds only to `127.0.0.1:43127`. It never exposes the OpenCode port or its
+Basic-auth credentials. Do not forward this port or expose it to your LAN/Internet.
+
+## Endpoints
+
 - `GET /health` with `Authorization: Bearer <token>`
 - `POST /tasks` with the same header and JSON:
   `{"id":"task_1","instruction":"...","studioId":"...","placeId":"123"}`
+- `GET /tasks/<id>` returns `accepted`, `completed` or `failed`. A terminal result is
+  returned once, then cleared so the next task can be accepted.
 
-The ingress validates size and fields and accepts only one task at a time.
-HTTP 202 means queued for renderer delivery, not that the task completed.
-The renderer-side handoff and completion/report protocol must be added and tested
-before this bridge can be used end-to-end.
+The renderer accepts a task only when the active chat has the exact selected Studio ID and
+Place ID. It sends the instruction through BloxBot's existing active-session message path.
+The worker considers the task complete when that session returns to idle.
+
+## Not ready for normal use yet
+
+This code has not been typechecked, packaged or tested on Windows. Do not install it over
+your current BloxBot installation. First wait for the pull request's Windows CI check and
+then perform a local test with a harmless instruction.
