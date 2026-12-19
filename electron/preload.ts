@@ -80,6 +80,7 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener(channels.localBridgeTask, handler);
   },
   acknowledgeLocalBridgeTask: (taskId, accepted, message) => ipcRenderer.invoke(channels.localBridgeAcknowledge, taskId, accepted, message),
+  setLocalBridgeReady: (ready) => ipcRenderer.send(channels.localBridgeReady, ready),
   onMainError: (listener) => {
     const handleError = (_event: Electron.IpcRendererEvent, report: MainErrorReport) =>
       listener(report);
