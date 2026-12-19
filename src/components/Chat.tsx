@@ -40,7 +40,7 @@ function Chat() {
   const studioTarget = useStudioTargetOptional();
   const sendMessage = useSendMessage();
   const studioUse = useChatStudioUse();
-  const bridgeTaskRef = useRef<{ id: string; sawBusy: boolean } | null>(null);
+  const bridgeTaskRef = useRef<string | null>(null);
   useEffect(() => {
     const unsubscribe = desktop.onLocalBridgeTask((task) => {
       const selected = studioTarget?.selected;
@@ -56,18 +56,31 @@ function Chat() {
         void desktop.acknowledgeLocalBridgeTask(task.id, false, "BloxBot is busy or the active chat/Studio/place does not match.");
         return;
       }
+      // Reserve the single in-flight slot before starting the mutation: onMutate
+      // can publish "busy" immediately, and promptAsync may resolve before a
+      // React effect observing that status gets a chance to run.
+      bridgeTaskRef.current = task.id;
       void sendMessage.mutateAsync({
         text: task.instruction,
         studioTargetReference: studioTarget.promptReference,
       }).then(
         () => {
-          bridgeTaskRef.current = { id: task.id, sawBusy: true };
+          if (bridgeTaskRef.current !== task.id) return;
+          bridgeTaskRef.current = null;
+          void desktop.acknowledgeLocalBridgeTask(
+            task.id,
+            true,
+            "The prompt request completed successfully.",
+          );
         },
-        (error: unknown) => desktop.acknowledgeLocalBridgeTask(
-          task.id,
-          false,
-          error instanceof Error ? error.message : "Prompt submission failed.",
-        ),
+        (error: unknown) => {
+          if (bridgeTaskRef.current === task.id) bridgeTaskRef.current = null;
+          void desktop.acknowledgeLocalBridgeTask(
+            task.id,
+            false,
+            error instanceof Error ? error.message : "Prompt submission failed.",
+          );
+        },
       );
     });
     desktop.setLocalBridgeReady(true);
@@ -76,16 +89,6 @@ function Chat() {
       unsubscribe();
     };
   }, [activeSessionId, isBusy, studioTarget?.selected, studioTarget?.status, studioTarget?.promptReference, sendMessage.mutateAsync]);
-  useEffect(() => {
-    const pending = bridgeTaskRef.current;
-    if (!pending || !pending.sawBusy || sessionStatus?.type !== "idle") return;
-    bridgeTaskRef.current = null;
-    void desktop.acknowledgeLocalBridgeTask(
-      pending.id,
-      true,
-      "BloxBot session returned to idle after processing the task.",
-    );
-  }, [sessionStatus]);
   const reportStudioUse = studioTarget?.reportStudioUse;
   const studioStatus = studioTarget?.status;
   const started = studioUse?.started;
