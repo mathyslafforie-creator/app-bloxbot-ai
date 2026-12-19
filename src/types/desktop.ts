@@ -211,7 +211,8 @@ export interface DesktopApi {
    */
   onMainError(listener: (report: MainErrorReport) => void): () => void;
   onLocalBridgeTask(listener: (task: { id: string; instruction: string; studioId: string; placeId: string }) => void): () => void;
-  acknowledgeLocalBridgeTask(taskId: string, accepted: boolean, message?: string): Promise<void>;
+  acknowledgeLocalBridgeTask(taskId: string, accepted: boolean, message?: string): Promise<boolean>;
+  setLocalBridgeReady(ready: boolean): void;
 }
 
 export type UploadAccessState =
