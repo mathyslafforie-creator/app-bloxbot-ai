@@ -37,7 +37,7 @@ export function startLocalTaskBridge(onTask: (task: LocalBridgeTask) => void): {
     return null;
   }
 
-  let pending = false;
+  let pending: { id: string; status: "accepted" | "completed" | "failed"; message?: string } | null = null;
   const server = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     response.setHeader("Cache-Control", "no-store");
@@ -51,7 +51,7 @@ export function startLocalTaskBridge(onTask: (task: LocalBridgeTask) => void): {
       return;
     }
     if (request.method === "GET" && request.url === "/health") {
-      response.writeHead(200).end(JSON.stringify({ ok: true, busy: pending }));
+      response.writeHead(200).end(JSON.stringify({ ready: true, busy: pending !== null }));
       return;
     }
     if (request.method !== "POST" || request.url !== "/tasks") {
@@ -91,8 +91,8 @@ export function startLocalTaskBridge(onTask: (task: LocalBridgeTask) => void): {
       }
     });
   });
-  server.on("close", () => { pending = false; });
+  server.on("close", () => { pending = null; });
   server.listen(PORT, HOST, () => console.info(`[local-bridge] Listening on http://${HOST}:${PORT}`));
   server.on("error", (error) => console.error("[local-bridge] Server error", error));
-  return { server, complete: () => { pending = false; } };
+  return { server, complete: (taskId: string, accepted: boolean, message?: string) => {\n    if (!pending || pending.id !== taskId) return false;\n    pending.status = accepted ? "completed" : "failed";\n    pending.message = message?.slice(0, 500);\n    return true;\n  } };
 }
