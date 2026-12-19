@@ -14,6 +14,7 @@ import StudioSetup from "@/components/StudioSetup";
 import StudioTargetPicker from "@/components/StudioTargetPicker";
 import { MENU_TRIGGER } from "@/components/ui/menu";
 import { useCreateSession } from "@/hooks/mutations/useCreateSession";
+import { useSendMessage } from "@/hooks/mutations/useSendMessage";
 import { useChatStudioUse } from "@/hooks/useMessages";
 import { useSessionStatus } from "@/hooks/useSessionStatuses";
 import { useSessions } from "@/hooks/useSessions";
@@ -37,7 +38,34 @@ function Chat() {
   const { data: allSessions } = useSessions();
   const studioConnection = useStudioConnection();
   const studioTarget = useStudioTargetOptional();
+  const sendMessage = useSendMessage();
   const studioUse = useChatStudioUse();
+  useEffect(() => {
+    return desktop.onLocalBridgeTask((task) => {
+      const selected = studioTarget?.selected;
+      if (
+        !activeSessionId ||
+        !selected ||
+        studioTarget?.status !== "ready" ||
+        selected.key !== task.studioId ||
+        selected.placeId !== task.placeId
+      ) {
+        void desktop.acknowledgeLocalBridgeTask(task.id, false, "Active chat or selected Studio/place does not match the task.");
+        return;
+      }
+      void sendMessage.mutateAsync({
+        text: task.instruction,
+        studioTargetReference: studioTarget.promptReference,
+      }).then(
+        () => desktop.acknowledgeLocalBridgeTask(task.id, true, "Prompt submitted through the active BloxBot session."),
+        (error: unknown) => desktop.acknowledgeLocalBridgeTask(
+          task.id,
+          false,
+          error instanceof Error ? error.message : "Prompt submission failed.",
+        ),
+      );
+    });
+  }, [activeSessionId, studioTarget?.selected, studioTarget?.status, studioTarget?.promptReference, sendMessage.mutateAsync]);
   const reportStudioUse = studioTarget?.reportStudioUse;
   const studioStatus = studioTarget?.status;
   const started = studioUse?.started;
