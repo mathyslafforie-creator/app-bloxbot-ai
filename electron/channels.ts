@@ -31,6 +31,7 @@ export const channels = {
   mainErrorReady: "app:main-error-ready",
   localBridgeTask: "local-bridge:task",
   localBridgeAcknowledge: "local-bridge:acknowledge",
+  localBridgeReady: "local-bridge:ready",
   setSystemPrompt: "config:set-system-prompt",
   readInstructions: "config:read-instructions",
   saveInstructions: "config:save-instructions",
