@@ -14,6 +14,7 @@ import StudioSetup from "@/components/StudioSetup";
 import StudioTargetPicker from "@/components/StudioTargetPicker";
 import { MENU_TRIGGER } from "@/components/ui/menu";
 import { useCreateSession } from "@/hooks/mutations/useCreateSession";
+import { useSendMessage } from "@/hooks/mutations/useSendMessage";
 import { useChatStudioUse } from "@/hooks/useMessages";
 import { useSessionStatus } from "@/hooks/useSessionStatuses";
 import { useSessions } from "@/hooks/useSessions";
@@ -37,7 +38,57 @@ function Chat() {
   const { data: allSessions } = useSessions();
   const studioConnection = useStudioConnection();
   const studioTarget = useStudioTargetOptional();
+  const sendMessage = useSendMessage();
   const studioUse = useChatStudioUse();
+  const bridgeTaskRef = useRef<string | null>(null);
+  useEffect(() => {
+    const unsubscribe = desktop.onLocalBridgeTask((task) => {
+      const selected = studioTarget?.selected;
+      if (
+        bridgeTaskRef.current ||
+        isBusy ||
+        !activeSessionId ||
+        !selected ||
+        studioTarget?.status !== "ready" ||
+        selected.key !== task.studioId ||
+        selected.placeId !== task.placeId
+      ) {
+        void desktop.acknowledgeLocalBridgeTask(task.id, false, "BloxBot is busy or the active chat/Studio/place does not match.");
+        return;
+      }
+      // Reserve the single in-flight slot before starting the mutation: onMutate
+      // can publish "busy" immediately, and promptAsync may resolve before a
+      // React effect observing that status gets a chance to run.
+      bridgeTaskRef.current = task.id;
+      void sendMessage.mutateAsync({
+        text: task.instruction,
+        studioTargetReference: studioTarget.promptReference,
+      }).then(
+        () => {
+          if (bridgeTaskRef.current !== task.id) return;
+          bridgeTaskRef.current = null;
+          void desktop.acknowledgeLocalBridgeTask(
+            task.id,
+            true,
+            "The prompt request completed successfully.",
+          );
+        },
+        (error: unknown) => {
+          if (bridgeTaskRef.current === task.id) bridgeTaskRef.current = null;
+          void desktop.acknowledgeLocalBridgeTask(
+            task.id,
+            false,
+            error instanceof Error ? error.message : "Prompt submission failed.",
+          );
+        },
+      );
+    });
+    desktop.setLocalBridgeReady(true);
+    return () => {
+      desktop.setLocalBridgeReady(false);
+      unsubscribe();
+    };
+  }, [activeSessionId, isBusy, studioTarget?.selected, studioTarget?.status, studioTarget?.promptReference, sendMessage.mutateAsync]);
   const reportStudioUse = studioTarget?.reportStudioUse;
   const studioStatus = studioTarget?.status;
   const started = studioUse?.started;

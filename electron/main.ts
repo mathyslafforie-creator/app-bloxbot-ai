@@ -62,6 +62,7 @@ import { channels } from "./channels";
 import { makeOpenCodeLayer, OpenCode } from "./services/OpenCode";
 import { createSystemNotifier, notificationSettingsUrl } from "./systemNotifications";
 import { makeStudioMcpBrokerLayer, StudioMcpBroker } from "./services/StudioMcpBroker";
+import { startLocalTaskBridge } from "./services/LocalTaskBridge";
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 const defaultConfig: AppConfig = DEFAULT_APP_CONFIG;
@@ -72,6 +73,10 @@ function configPath(): string {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let localTaskBridge: ReturnType<typeof startLocalTaskBridge> = null;
+let localBridgeRendererReady = false;
+let queuedLocalBridgeTask: Parameters<Parameters<typeof startLocalTaskBridge>[0]>[0] | null = null;
+let localBridgeTaskDelivered = false;
 let quitting = false;
 
 const showSystemNotification = createSystemNotifier({
@@ -293,6 +298,19 @@ const queryStudio = <A>(query: (callTool: CallStudioTool) => Promise<A>) =>
 
 const registerIpcHandlers = Effect.sync(() => {
   ipcMain.on(channels.mainErrorReady, (event) => mainErrorReporter.attach(event.sender));
+  ipcMain.on(channels.localBridgeReady, (event, ready: unknown) => {
+    localBridgeRendererReady = ready === true;
+    if (localBridgeRendererReady && queuedLocalBridgeTask && !localBridgeTaskDelivered && !event.sender.isDestroyed()) {
+      event.sender.send(channels.localBridgeTask, queuedLocalBridgeTask);
+      localBridgeTaskDelivered = true;
+    }
+  });
+  ipcMain.handle(channels.localBridgeAcknowledge, (_event, taskId: unknown, accepted: unknown, message: unknown) => {
+    if (typeof taskId !== "string" || taskId.length > 80 || typeof accepted !== "boolean") return false;
+    const completed = localTaskBridge?.complete(taskId, accepted, typeof message === "string" ? message : undefined) ?? false;
+    console.info("[local-bridge] Renderer acknowledgement", { taskId, accepted, message: typeof message === "string" ? message.slice(0, 300) : undefined });
+    return completed;
+  });
   ipcMain.handle(channels.getOpenCodeInfo, () =>
     openCodeRuntime.runPromise(
       OpenCode.pipe(Effect.flatMap((service) => service.info)),
@@ -718,7 +736,10 @@ const registerAppLifecycle = Effect.sync(() => {
     event.preventDefault();
     Effect.runFork(
       Effect.tryPromise({
-        try: () => openCodeRuntime.dispose(),
+        try: async () => {
+          localTaskBridge?.server.close();
+          await openCodeRuntime.dispose();
+        },
         catch: (cause) =>
           new DesktopMainError({ message: "Failed to stop the OpenCode runtime", cause }),
       }).pipe(
@@ -755,6 +776,17 @@ Effect.runFork(
       catch: (cause) => new DesktopMainError({ message: "Electron failed to become ready", cause }),
     });
     yield* registerIpcHandlers;
+    yield* Effect.sync(() => {
+      localTaskBridge = startLocalTaskBridge((task) => {
+        if (!mainWindow || mainWindow.isDestroyed()) throw new Error("BloxBot window is unavailable");
+        queuedLocalBridgeTask = task;
+        localBridgeTaskDelivered = false;
+        if (localBridgeRendererReady) {
+          mainWindow.webContents.send(channels.localBridgeTask, task);
+          localBridgeTaskDelivered = true;
+        }
+      });
+    });
     yield* Effect.sync(() => Menu.setApplicationMenu(null));
     yield* createWindow();
     yield* Effect.sync(() =>

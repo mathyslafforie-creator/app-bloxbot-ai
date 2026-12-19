@@ -74,6 +74,13 @@ const api: DesktopApi = {
     ipcRenderer.invoke(channels.editExplorerObject, studioId, edit),
   discoverStudioTargets: () => ipcRenderer.invoke(channels.discoverStudioTargets),
   selectStudioTarget: (targetKey) => ipcRenderer.invoke(channels.selectStudioTarget, targetKey),
+  onLocalBridgeTask: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, task: { id: string; instruction: string; studioId: string; placeId: string }) => listener(task);
+    ipcRenderer.on(channels.localBridgeTask, handler);
+    return () => ipcRenderer.removeListener(channels.localBridgeTask, handler);
+  },
+  acknowledgeLocalBridgeTask: (taskId, accepted, message) => ipcRenderer.invoke(channels.localBridgeAcknowledge, taskId, accepted, message),
+  setLocalBridgeReady: (ready) => ipcRenderer.send(channels.localBridgeReady, ready),
   onMainError: (listener) => {
     const handleError = (_event: Electron.IpcRendererEvent, report: MainErrorReport) =>
       listener(report);
