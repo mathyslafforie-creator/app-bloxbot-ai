@@ -12,6 +12,8 @@ const HOST = "127.0.0.1";
 const PORT = 43127;
 const MAX_BODY = 24_000;
 
+type TaskResult = { id: string; status: "accepted" | "completed" | "failed"; message?: string };
+
 function equalSecret(actual: string, expected: string): boolean {
   const a = Buffer.from(actual);
   const b = Buffer.from(expected);
@@ -30,14 +32,16 @@ function validTask(value: unknown): value is LocalBridgeTask {
   );
 }
 
-export function startLocalTaskBridge(onTask: (task: LocalBridgeTask) => void): { server: Server; complete: () => void } | null {
+export function startLocalTaskBridge(
+  onTask: (task: LocalBridgeTask) => void,
+): { server: Server; complete: (taskId: string, accepted: boolean, message?: string) => boolean } | null {
   const secret = process.env.BLOXBOT_BRIDGE_TOKEN;
   if (!secret || secret.length < 32) {
     console.info("[local-bridge] Disabled: set BLOXBOT_BRIDGE_TOKEN to a random secret of at least 32 characters.");
     return null;
   }
 
-  let pending: { id: string; status: "accepted" | "completed" | "failed"; message?: string } | null = null;
+  let pending: TaskResult | null = null;
   const server = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     response.setHeader("Cache-Control", "no-store");
@@ -51,7 +55,22 @@ export function startLocalTaskBridge(onTask: (task: LocalBridgeTask) => void): {
       return;
     }
     if (request.method === "GET" && request.url === "/health") {
-      response.writeHead(200).end(JSON.stringify({ ready: true, busy: pending !== null }));
+      response.writeHead(200).end(JSON.stringify({ ready: true, busy: pending?.status === "accepted" }));
+      return;
+    }
+    if (request.method === "GET" && request.url?.startsWith("/tasks/")) {
+      const taskId = decodeURIComponent(request.url.slice("/tasks/".length));
+      if (!/^[a-zA-Z0-9_-]{1,80}$/.test(taskId)) {
+        response.writeHead(400).end(JSON.stringify({ error: "invalid_task_id" }));
+        return;
+      }
+      if (!pending || pending.id !== taskId) {
+        response.writeHead(404).end(JSON.stringify({ error: "task_not_found" }));
+        return;
+      }
+      const snapshot = { ...pending };
+      response.writeHead(200).end(JSON.stringify(snapshot));
+      if (pending.status === "completed" || pending.status === "failed") pending = null;
       return;
     }
     if (request.method !== "POST" || request.url !== "/tasks") {
@@ -81,18 +100,25 @@ export function startLocalTaskBridge(onTask: (task: LocalBridgeTask) => void): {
         response.writeHead(400).end(JSON.stringify({ error: "invalid_task" }));
         return;
       }
-      pending = true;
+      pending = { id: task.id, status: "accepted" };
       try {
         onTask(task);
         response.writeHead(202).end(JSON.stringify({ accepted: true, taskId: task.id }));
       } catch {
-        pending = false;
+        pending = null;
         response.writeHead(503).end(JSON.stringify({ error: "renderer_unavailable" }));
       }
     });
   });
-  server.on("close", () => { pending = null; });
   server.listen(PORT, HOST, () => console.info(`[local-bridge] Listening on http://${HOST}:${PORT}`));
   server.on("error", (error) => console.error("[local-bridge] Server error", error));
-  return { server, complete: (taskId: string, accepted: boolean, message?: string) => {\n    if (!pending || pending.id !== taskId) return false;\n    pending.status = accepted ? "completed" : "failed";\n    pending.message = message?.slice(0, 500);\n    return true;\n  } };
+  return {
+    server,
+    complete: (taskId, accepted, message) => {
+      if (!pending || pending.id !== taskId || pending.status !== "accepted") return false;
+      pending.status = accepted ? "completed" : "failed";
+      pending.message = message?.slice(0, 500);
+      return true;
+    },
+  };
 }
